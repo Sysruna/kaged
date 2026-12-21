@@ -1,0 +1,17 @@
+services:
+  kaged:
+    build: .
+    container_name: kaged
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8792:8792"
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: "1.0"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,noexec,nosuid
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL

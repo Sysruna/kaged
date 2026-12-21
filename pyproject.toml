@@ -1,0 +1,18 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kaged"
+version = "0.1.0"
+description = "Minimal, fail-closed isolated command & code execution runner for AI agents — argv guardrails, resource/fork limits, secret-scrubbed receipts."
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+kaged = "kaged.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["kaged*"]

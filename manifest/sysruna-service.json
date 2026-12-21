@@ -1,0 +1,23 @@
+{
+  "name": "kaged",
+  "version": "0.1.0",
+  "status": "public",
+  "layer": "execution",
+  "repository": "https://github.com/Sysruna/kaged",
+  "license": "Apache-2.0",
+  "summary": "Minimal fail-closed isolated command and code execution runner with argv guards and redacted receipts.",
+  "interfaces": [
+    "http",
+    "mcp"
+  ],
+  "healthPath": "/health",
+  "authModes": [
+    "bearer",
+    "ufq-id"
+  ],
+  "mcpTools": [
+    "kaged_status",
+    "kaged_check_command",
+    "kaged_exec"
+  ]
+}

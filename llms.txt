@@ -1,0 +1,6 @@
+# kaged
+
+> Minimal, fail-closed isolated command & code execution runner for AI agents — argv guardrails, resource/fork limits, secret-scrubbed receipts.
+
+- [README.md](https://github.com/Sysruna/kaged/blob/main/README.md)
+- [manifest/sysruna-service.json](https://github.com/Sysruna/kaged/blob/main/manifest/sysruna-service.json)
