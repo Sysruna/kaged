@@ -1,19 +1,24 @@
 {
   "name": "kaged",
-  "version": "0.1.0",
+  "service_urn": "urn:x-sysruna:adapter:sysruna/kaged@0.2.2",
+  "version": "0.2.2",
+  "contracts_version": "0.2.2",
+  "mcp_protocol_version": "2026-07-28",
   "status": "public",
   "layer": "execution",
   "repository": "https://github.com/Sysruna/kaged",
   "license": "Apache-2.0",
-  "summary": "Minimal fail-closed isolated command and code execution runner with argv guards and redacted receipts.",
+  "summary": "Minimal fail-closed isolated command and code execution runner with argv guards, gVisor profile, and v0.2.2 JCS receipts.",
   "interfaces": [
     "http",
     "mcp"
   ],
   "healthPath": "/health",
+  "mcpEndpoint": "/mcp",
   "authModes": [
     "bearer",
-    "ufq-id"
+    "ufq-id",
+    "oauth2.1"
   ],
   "mcpTools": [
     "kaged_status",

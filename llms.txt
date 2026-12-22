@@ -1,6 +1,7 @@
 # kaged
 
-> Minimal, fail-closed isolated command & code execution runner for AI agents — argv guardrails, resource/fork limits, secret-scrubbed receipts.
+> Minimal, fail-closed isolated command & code execution runner for AI agents — argv guardrails, gVisor (runsc) profile, resource/fork limits, stateless MCP 2026-07-28 discovery, and v0.2.2 RFC 8785 JCS receipts.
 
 - [README.md](https://github.com/Sysruna/kaged/blob/main/README.md)
 - [manifest/sysruna-service.json](https://github.com/Sysruna/kaged/blob/main/manifest/sysruna-service.json)
+- [schemas/contracts/contracts.lock.json](https://github.com/Sysruna/kaged/blob/main/schemas/contracts/contracts.lock.json)

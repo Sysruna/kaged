@@ -1,30 +1,38 @@
-"""HTTP API server for kaged (argv guard, isolated exec, EreOn manifest, RFC 9457)."""
+"""HTTP API server for kaged (argv guard, isolated exec, v0.2.2 receipts, MCP 2026-07-28, RFC 9457)."""
 
 from __future__ import annotations
 
 import hmac
 import json
+import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any, Callable, Dict, Optional, Tuple
 
 from . import __version__
 from .errors import KagedError
 from .guard import check_argv
+from .mcp_server import KagedMCPServer
 from .runner import KagedRunner
+
+RECEIPT_PATH_RE = re.compile(r"^/v1/receipts/([A-Za-z0-9_.-]+)$")
 
 
 def build_manifest() -> Dict[str, Any]:
     return {
         "name": "kaged",
+        "service_urn": f"urn:x-sysruna:adapter:sysruna/kaged@{__version__}",
         "version": __version__,
+        "contracts_version": "0.2.2",
+        "mcp_protocol_version": "2026-07-28",
         "status": "public",
         "layer": "execution",
         "repository": "https://github.com/Sysruna/kaged",
         "license": "Apache-2.0",
-        "summary": "Minimal fail-closed isolated command and code execution runner with argv guards and redacted receipts.",
+        "summary": "Minimal fail-closed isolated command and code execution runner with argv guards, gVisor profile, and v0.2.2 JCS receipts.",
         "interfaces": ["http", "mcp"],
         "healthPath": "/health",
-        "authModes": ["bearer", "ufq-id"],
+        "mcpEndpoint": "/mcp",
+        "authModes": ["bearer", "ufq-id", "oauth2.1"],
         "mcpTools": ["kaged_status", "kaged_check_command", "kaged_exec"],
     }
 
@@ -33,8 +41,17 @@ class _KagedServer(ThreadingHTTPServer):
     daemon_threads = True
     allow_reuse_address = True
 
-    def __init__(self, addr: Tuple[str, int], handler_cls, runner: KagedRunner, *, api_token: Optional[str] = None, ufq_verifier: Optional[Callable[[str, str], bool]] = None):
+    def __init__(
+        self,
+        addr: Tuple[str, int],
+        handler_cls,
+        runner: KagedRunner,
+        *,
+        api_token: Optional[str] = None,
+        ufq_verifier: Optional[Callable[[str, str], bool]] = None,
+    ):
         self.runner = runner
+        self.mcp = KagedMCPServer(runner)
         self.api_token = api_token
         self.ufq_verifier = ufq_verifier
         super().__init__(addr, handler_cls)
@@ -46,13 +63,26 @@ class KagedHandler(BaseHTTPRequestHandler):
     def log_message(self, format: str, *args: Any) -> None:
         return
 
-    def _send(self, status: int, obj: Dict[str, Any], content_type: str = "application/json; charset=utf-8") -> None:
+    def _base_url(self) -> str:
+        proto = (self.headers.get("X-Forwarded-Proto") or "http").split(",", 1)[0].strip()
+        host = (self.headers.get("Host") or "localhost").strip()
+        return f"{proto}://{host}"
+
+    def _send(
+        self,
+        status: int,
+        obj: Dict[str, Any],
+        content_type: str = "application/json; charset=utf-8",
+        extra_headers: Optional[Dict[str, str]] = None,
+    ) -> None:
         raw = json.dumps(obj, ensure_ascii=True).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Content-Length", str(len(raw)))
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
+        for hk, hv in (extra_headers or {}).items():
+            self.send_header(hk, hv)
         self.end_headers()
         self.wfile.write(raw)
 
@@ -61,10 +91,13 @@ class KagedHandler(BaseHTTPRequestHandler):
         if n <= 0:
             return {}
         if n > 262_144:
-            raise KagedError("Payload too large", 413, "payload_too_large", "Payload Too Large")
-        obj = json.loads(self.rfile.read(n).decode("utf-8"))
+            raise KagedError("Payload too large", 413, "payload_too_large", "Payload Too Large", retryable=False)
+        try:
+            obj = json.loads(self.rfile.read(n).decode("utf-8"))
+        except Exception as exc:
+            raise KagedError("Invalid JSON body", 400, "invalid_json", "Bad Request", retryable=False) from exc
         if not isinstance(obj, dict):
-            raise KagedError("JSON body must be an object", 400, "invalid_json", "Bad Request")
+            raise KagedError("JSON body must be an object", 400, "invalid_json", "Bad Request", retryable=False)
         return obj
 
     def _check_auth(self) -> None:
@@ -73,28 +106,55 @@ class KagedHandler(BaseHTTPRequestHandler):
         if ufq_id or ufq_sess:
             if self.server.ufq_verifier and self.server.ufq_verifier(ufq_sess, ufq_id):
                 return
-            raise KagedError("Invalid UFQ-ID session", 401, "unauthorized", "Unauthorized")
+            raise KagedError("Invalid UFQ-ID session", 401, "unauthorized", "Unauthorized", retryable=False)
         if self.server.api_token:
             auth = (self.headers.get("Authorization") or "").strip()
             tok = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
             if not hmac.compare_digest(tok, self.server.api_token):
-                raise KagedError("Authentication required", 401, "unauthorized", "Unauthorized")
+                raise KagedError("Authentication required", 401, "unauthorized", "Unauthorized", retryable=False)
 
     def _dispatch(self, method: str) -> None:
         path = self.path.split("?", 1)[0].rstrip("/") or "/"
         try:
             if method == "GET" and path == "/health":
-                self._send(200, {"ok": True, "service": "kaged", "version": __version__})
+                self._send(200, {"ok": True, "service": "kaged", "version": __version__, "contractsVersion": "0.2.2"})
                 return
             if method == "GET" and path == "/.well-known/sysruna-service.json":
                 self._send(200, build_manifest())
+                return
+            if method == "GET" and path == "/.well-known/oauth-protected-resource":
+                self._send(
+                    200,
+                    {
+                        "resource": self._base_url(),
+                        "bearer_methods_supported": ["header"],
+                        "scopes_supported": ["kaged:exec", "kaged:check"],
+                        "mcp_protocol_version": "2026-07-28",
+                        "resource_documentation": "https://github.com/Sysruna/kaged",
+                    },
+                )
+                return
+            if method == "POST" and path == "/mcp":
+                body = self._read_json()
+                if body.get("method") != "server/discover":
+                    self._check_auth()
+                resp = self.server.mcp.handle_message(body)
+                self._send(200, resp or {"jsonrpc": "2.0", "result": None})
+                return
+            m_rcpt = RECEIPT_PATH_RE.match(path)
+            if method == "GET" and m_rcpt:
+                self._check_auth()
+                rcpt = self.server.runner.get_receipt(m_rcpt.group(1))
+                if not rcpt:
+                    raise KagedError("Receipt not found", 404, "receipt_not_found", "Not Found", retryable=False)
+                self._send(200, rcpt)
                 return
             if method == "POST" and path == "/v1/check":
                 self._check_auth()
                 body = self._read_json()
                 argv = body.get("argv")
                 if not isinstance(argv, list):
-                    raise KagedError("Field 'argv' must be a list", 400, "invalid_argv", "Bad Request")
+                    raise KagedError("Field 'argv' must be a list", 400, "invalid_argv", "Bad Request", retryable=False)
                 d = check_argv([str(x) for x in argv], allowed_bins=self.server.runner.allowed_bins)
                 self._send(200, {"allowed": d.allowed, "reason": d.reason, "binary": d.binary})
                 return
@@ -103,15 +163,26 @@ class KagedHandler(BaseHTTPRequestHandler):
                 body = self._read_json()
                 argv = body.get("argv")
                 if not isinstance(argv, list):
-                    raise KagedError("Field 'argv' must be a list", 400, "invalid_argv", "Bad Request")
-                receipt = self.server.runner.exec_argv([str(x) for x in argv], timeout_sec=body.get("timeoutSec"))
+                    raise KagedError("Field 'argv' must be a list", 400, "invalid_argv", "Bad Request", retryable=False)
+                trace_hdr = (self.headers.get("X-Trace-Id") or self.headers.get("X-Request-Id") or "").strip() or None
+                receipt = self.server.runner.exec_argv(
+                    [str(x) for x in argv],
+                    timeout_sec=body.get("timeoutSec"),
+                    actor_urn=body.get("actorUrn"),
+                    target_urn=body.get("targetUrn"),
+                    policy_urn=body.get("policyUrn"),
+                    policy_digest=body.get("policyDigest"),
+                    trace_id=body.get("traceId") or trace_hdr,
+                    span_id=body.get("spanId"),
+                )
                 self._send(200, receipt)
                 return
-            raise KagedError("Not found", 404, "not_found", "Not Found")
+            raise KagedError("Not found", 404, "not_found", "Not Found", retryable=False)
         except KagedError as exc:
-            self._send(exc.status, exc.to_problem(path), content_type="application/problem+json; charset=utf-8")
+            extra = {"WWW-Authenticate": 'Bearer realm="kaged"'} if exc.status == 401 else None
+            self._send(exc.status, exc.to_problem(path), content_type="application/problem+json; charset=utf-8", extra_headers=extra)
         except Exception:
-            err = KagedError("Internal server error", 500, "internal_error", "Internal Server Error")
+            err = KagedError("Internal server error", 500, "internal_error", "Internal Server Error", retryable=True)
             self._send(500, err.to_problem(path), content_type="application/problem+json; charset=utf-8")
 
     def do_GET(self) -> None:

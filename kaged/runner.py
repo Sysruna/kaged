@@ -1,17 +1,46 @@
-"""Isolated subprocess runner with timeout, RLIMIT_NPROC fork guard, redaction, and receipts."""
+"""Isolated subprocess runner with timeout, RLIMIT_NPROC fork guard, redaction, and v0.2.2 JCS receipts."""
 
 from __future__ import annotations
 
+from collections import OrderedDict
+import datetime
+import hashlib
+import json
 import os
+import re
 import signal
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 from typing import Any, Callable, Dict, List, Optional, Set
 
+from . import __version__
 from .errors import KagedError
 from .guard import check_argv, redact_output
+
+URN_RE = re.compile(
+    r"^urn:x-sysruna:(contract|schema|policy|tool|receipt|event|role|overlay|api|catalog|task|agent|owner|adapter):"
+    r"[a-z0-9][a-z0-9.-]{0,62}/[a-z0-9][a-z0-9._-]{0,63}@"
+    r"(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?(\+[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$"
+)
+
+
+def jcs_dumps(obj: Any) -> str:
+    """RFC 8785 deterministic JSON Canonicalization Scheme serializer."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False)
+
+
+def jcs_sha256(obj: Any) -> str:
+    return "sha256:" + hashlib.sha256(jcs_dumps(obj).encode("utf-8")).hexdigest()
+
+
+def _sanitize_urn_slug(raw: str) -> str:
+    slug = re.sub(r"[^a-z0-9._-]", "-", os.path.basename(raw or "command").lower()).strip("-._")
+    if not slug or not slug[0].isalnum():
+        slug = "cmd-" + (slug or "exec")
+    return slug[:63]
 
 
 def _make_limits_fn(max_nproc: int, max_cpu_sec: int, max_mem_mb: int) -> Optional[Callable[[], None]]:
@@ -55,6 +84,14 @@ class KagedRunner:
         self.max_nproc = max_nproc
         self.max_cpu_sec = max_cpu_sec
         self.max_mem_mb = max_mem_mb
+        self._chain_lock = threading.Lock()
+        self._prev_receipt_digest = "sha256:" + ("0" * 64)
+        self._receipts: "OrderedDict[str, Dict[str, Any]]" = OrderedDict()
+
+    def get_receipt(self, receipt_id: str) -> Optional[Dict[str, Any]]:
+        with self._chain_lock:
+            rec = self._receipts.get(receipt_id)
+            return dict(rec) if rec else None
 
     def exec_argv(
         self,
@@ -64,7 +101,15 @@ class KagedRunner:
         cwd: Optional[str] = None,
         env_inject: Optional[Dict[str, str]] = None,
         max_nproc: Optional[int] = None,
+        actor_urn: Optional[str] = None,
+        target_urn: Optional[str] = None,
+        policy_urn: Optional[str] = None,
+        policy_digest: Optional[str] = None,
+        trace_id: Optional[str] = None,
+        span_id: Optional[str] = None,
     ) -> Dict[str, Any]:
+        eff_trace_id = (trace_id or "").strip() or f"tr_{uuid.uuid4().hex[:16]}"
+        eff_span_id = (span_id or "").strip() or f"sp_{uuid.uuid4().hex[:12]}"
         decision = check_argv(argv, allowed_bins=self.allowed_bins)
         if not decision.allowed:
             raise KagedError(
@@ -72,6 +117,8 @@ class KagedRunner:
                 status=403,
                 code="guard_blocked",
                 title="Command Blocked",
+                retryable=False,
+                trace_id=eff_trace_id,
             )
 
         receipt_id = f"kgr_{uuid.uuid4().hex[:12]}"
@@ -138,6 +185,55 @@ class KagedRunner:
 
         scrub_out = redact_output(out_txt, injected_vals)
         scrub_err = redact_output(err_txt, injected_vals)
+        redacted = (scrub_out != out_txt) or (scrub_err != err_txt)
+
+        eff_actor = actor_urn if (actor_urn and URN_RE.match(actor_urn)) else f"urn:x-sysruna:agent:sysruna/kaged-runner@{__version__}"
+        eff_target = target_urn if (target_urn and URN_RE.match(target_urn)) else f"urn:x-sysruna:tool:kaged/{_sanitize_urn_slug(decision.binary)}@{__version__}"
+        issued_at = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        # Zero-PII/secret canonical digest payload (RFC 8785 JCS)
+        digest_payload = {
+            "argv_count": len(argv),
+            "binary": decision.binary,
+            "duration_ms": int(round(duration_ms)),
+            "exit_code": int(exit_code),
+            "redacted": bool(redacted),
+            "stderr_digest": "sha256:" + hashlib.sha256(scrub_err.encode("utf-8")).hexdigest(),
+            "stdout_digest": "sha256:" + hashlib.sha256(scrub_out.encode("utf-8")).hexdigest(),
+            "timed_out": bool(timed_out),
+            "truncated": bool(truncated),
+        }
+        payload_digest = jcs_sha256(digest_payload)
+
+        with self._chain_lock:
+            v022_receipt: Dict[str, Any] = {
+                "receipt_version": "0.2.2",
+                "receipt_id": receipt_id,
+                "receipt_type": "execution",
+                "issued_at": issued_at,
+                "actor_urn": eff_actor,
+                "target_urn": eff_target,
+                "outcome": "ok" if exit_code == 0 else "failed",
+                "payload_digest": payload_digest,
+                "prev_receipt_digest": self._prev_receipt_digest,
+                "trace_id": eff_trace_id,
+                "span_id": eff_span_id,
+                "counters": {
+                    "exit_code": int(exit_code),
+                    "duration_ms": int(round(duration_ms)),
+                    "timed_out": bool(timed_out),
+                    "truncated": bool(truncated),
+                    "redacted": bool(redacted),
+                },
+            }
+            if policy_urn and URN_RE.match(policy_urn):
+                v022_receipt["policy_urn"] = policy_urn
+            if policy_digest and re.fullmatch(r"sha256:[0-9a-f]{64}", policy_digest):
+                v022_receipt["policy_digest"] = policy_digest
+            self._prev_receipt_digest = jcs_sha256(v022_receipt)
+            self._receipts[receipt_id] = v022_receipt
+            while len(self._receipts) > 2048:
+                self._receipts.popitem(last=False)
 
         return {
             "receiptId": receipt_id,
@@ -147,6 +243,7 @@ class KagedRunner:
             "durationMs": duration_ms,
             "timedOut": timed_out,
             "truncated": truncated,
-            "redacted": (scrub_out != out_txt) or (scrub_err != err_txt),
+            "redacted": redacted,
             "guardDecision": {"allowed": True, "binary": decision.binary, "reason": decision.reason},
+            "receipt": v022_receipt,
         }

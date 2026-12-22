@@ -1,7 +1,9 @@
-# Changelog — kaged
+# Changelog
+
+## [0.2.2] - 2026-12-22
+- Added canonical `v0.2.2` `receipt.schema.json` append-only hash-chained receipts (`RFC 8785 JCS` `payload_digest`, `prev_receipt_digest`, `trace_id`/`span_id`, `GET /v1/receipts/<id>`).
+- Added stateless MCP `2026-07-28` (`server/discover` & `POST /mcp`), `GET /.well-known/oauth-protected-resource`, and `v0.2.2` `problem.schema.json` (`retryable`, `trace_id`).
+- Added `runtime: runsc` (gVisor) and `network_mode: none` production defaults in `docker-compose.example.yml` and pinned `schemas/contracts/contracts.lock.json`.
 
 ## [0.1.0] - 2026-12-21
-
-### Added
-- Initial public open-source release under Apache-2.0.
-- Fail-closed argv guardrails, timeout/RLIMIT isolation, secret-scrubbed receipts, HTTP API, MCP stdio server, and RFC 9457 errors.
+- Initial release of `kaged` with fail-closed `argv` guards, resource/fork limits, and redacted execution receipts.

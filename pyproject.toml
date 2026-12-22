@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "kaged"
-version = "0.1.0"
-description = "Minimal, fail-closed isolated command & code execution runner for AI agents — argv guardrails, resource/fork limits, secret-scrubbed receipts."
+version = "0.2.2"
+description = "Minimal, fail-closed isolated command & code execution runner for AI agents — argv guardrails, gVisor profile, resource/fork limits, and v0.2.2 JCS receipts."
 readme = "README.md"
 license = { text = "Apache-2.0" }
 requires-python = ">=3.10"

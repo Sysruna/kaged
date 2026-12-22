@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
+import os
 import re
 from dataclasses import dataclass
 from typing import Dict, Iterable, List, Optional, Set
 
 DEFAULT_ALLOWED_BINS: Set[str] = {
     "echo", "printf", "ls", "cat", "head", "tail", "wc", "sort", "uniq",
-    "find", "grep", "rg", "sed", "awk", "cut", "tr", "diff", "python3", "true", "false",
+    "find", "grep", "rg", "sed", "awk", "cut", "tr", "diff", "python3", "python", "python.exe", "true", "false",
 }
 
 BLOCKED_FLAGS: Dict[str, Set[str]] = {
@@ -91,7 +92,7 @@ def check_argv(argv: List[str], *, allowed_bins: Optional[Set[str]] = None) -> G
     if not argv or not str(argv[0]).strip():
         return GuardDecision(False, "empty_command", "")
     raw_bin = str(argv[0]).strip()
-    binary = raw_bin.rsplit("/", 1)[-1]
+    binary = os.path.basename(raw_bin.replace("\\", "/"))
     allow = allowed_bins if allowed_bins is not None else DEFAULT_ALLOWED_BINS
     if binary not in allow:
         return GuardDecision(False, f"binary_not_allowed:{binary}", binary)
