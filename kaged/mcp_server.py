@@ -17,11 +17,13 @@ TOOLS: List[Dict[str, Any]] = [
     {
         "name": "kaged_status",
         "description": "Return runner health and v0.2.2 receipt contract support.",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
         "inputSchema": {"type": "object", "properties": {}, "additionalProperties": False},
     },
     {
         "name": "kaged_check_command",
         "description": "Validate an argv array fail-closed without executing.",
+        "annotations": {"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True, "openWorldHint": False},
         "inputSchema": {
             "type": "object",
             "properties": {"argv": {"type": "array", "items": {"type": "string"}}},
@@ -32,6 +34,7 @@ TOOLS: List[Dict[str, Any]] = [
     {
         "name": "kaged_exec",
         "description": "Execute an approved argv command with limits and RFC 8785 JCS v0.2.2 execution receipt.",
+        "annotations": {"readOnlyHint": False, "destructiveHint": False, "idempotentHint": False, "openWorldHint": False},
         "inputSchema": {
             "type": "object",
             "properties": {
