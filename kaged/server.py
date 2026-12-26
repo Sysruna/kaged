@@ -177,6 +177,9 @@ class KagedHandler(BaseHTTPRequestHandler):
                     policy_digest=body.get("policyDigest"),
                     trace_id=body.get("traceId") or trace_hdr,
                     span_id=body.get("spanId"),
+                    risk_level=body.get("riskLevel") or body.get("risk_level"),
+                    approval_id=body.get("approvalId") or body.get("approval_id"),
+                    execution_tier=body.get("executionTier") or body.get("execution_tier"),
                 )
                 self._send(200, receipt)
                 return

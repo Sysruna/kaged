@@ -107,9 +107,32 @@ class KagedRunner:
         policy_digest: Optional[str] = None,
         trace_id: Optional[str] = None,
         span_id: Optional[str] = None,
+        risk_level: Optional[str] = None,
+        approval_id: Optional[str] = None,
+        execution_tier: Optional[str] = None,
     ) -> Dict[str, Any]:
         eff_trace_id = (trace_id or "").strip() or f"tr_{uuid.uuid4().hex[:16]}"
         eff_span_id = (span_id or "").strip() or f"sp_{uuid.uuid4().hex[:12]}"
+        eff_risk = str(risk_level or "").strip().upper()
+        eff_approval = str(approval_id or "").strip()
+        if eff_risk == "L3" and not eff_approval:
+            raise KagedError(
+                "L3 execution requires a non-empty approval_id from knokup/HITL.",
+                status=403,
+                code="approval_required",
+                title="HITL Approval Required",
+                retryable=False,
+                trace_id=eff_trace_id,
+            )
+        if execution_tier and execution_tier not in ("tier1_api_shell", "tier2_compiled_script"):
+            raise KagedError(
+                f"Unsupported execution_tier '{execution_tier}'. Allowed: tier1_api_shell, tier2_compiled_script.",
+                status=400,
+                code="invalid_execution_tier",
+                title="Bad Request",
+                retryable=False,
+                trace_id=eff_trace_id,
+            )
         decision = check_argv(argv, allowed_bins=self.allowed_bins)
         if not decision.allowed:
             raise KagedError(
