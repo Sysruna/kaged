@@ -10,6 +10,7 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from . import __version__
 from .errors import KagedError
+from .egress_policy import evaluate_egress, load_default_egress_config
 from .guard import check_argv
 from .mcp_server import KagedMCPServer
 from .runner import KagedRunner
@@ -182,6 +183,17 @@ class KagedHandler(BaseHTTPRequestHandler):
                     execution_tier=body.get("executionTier") or body.get("execution_tier"),
                 )
                 self._send(200, receipt)
+                return
+            if method == "POST" and path == "/v1/egress/check":
+                body = self._read_json()
+                host = str(body.get("host") or "").strip()
+                try:
+                    port = int(body.get("port") or 443)
+                except (TypeError, ValueError):
+                    raise KagedError("Field 'port' must be an integer", 400, "invalid_port", "Bad Request", retryable=False)
+                cfg = load_default_egress_config()
+                res = evaluate_egress(host, port, cfg, resolve_dns=bool(body.get("resolveDns", False)))
+                self._send(200, res)
                 return
             raise KagedError("Not found", 404, "not_found", "Not Found", retryable=False)
         except KagedError as exc:

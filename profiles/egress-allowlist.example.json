@@ -1,0 +1,12 @@
+{
+  "allowedPorts": [80, 443],
+  "allowHosts": [
+    "api.open-meteo.com",
+    "api.github.com",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "registry.npmjs.org",
+    "example.com"
+  ],
+  "allowSshHosts": []
+}

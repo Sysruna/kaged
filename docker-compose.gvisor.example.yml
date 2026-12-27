@@ -1,0 +1,34 @@
+# Optional hardened gVisor (runsc) + internal-network deployment for kaged.
+# Prerequisite on Linux host: install runsc (https://gvisor.dev/docs/user_guide/install/)
+# and register `--platform=systrap` in /etc/docker/daemon.json.
+services:
+  kaged:
+    build: .
+    container_name: kaged-sandbox
+    runtime: runsc
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    init: true
+    pids_limit: 256
+    mem_limit: 512m
+    cpus: 1.0
+    environment:
+      - KAGED_EGRESS_MODE=allowlist
+      - KAGED_EGRESS_ALLOWLIST_PATH=/etc/kaged/egress-allowlist.json
+    volumes:
+      - ./profiles/egress-allowlist.example.json:/etc/kaged/egress-allowlist.json:ro
+    networks:
+      - kaged-ctrl
+      - kaged-egress
+    restart: unless-stopped
+
+networks:
+  kaged-ctrl:
+    internal: true
+  kaged-egress:
+    internal: true
+    ipam:
+      config:
+        - subnet: 10.250.98.0/24
