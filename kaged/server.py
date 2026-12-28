@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hmac
+import os
 import json
 import re
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -10,7 +11,8 @@ from typing import Any, Callable, Dict, Optional, Tuple
 
 from . import __version__
 from .errors import KagedError
-from .egress_policy import evaluate_egress, load_default_egress_config
+from .egress_policy import load_default_egress_config
+from .ssh_grants import SshGrantStore, evaluate_egress_with_grants
 from .guard import check_argv
 from .mcp_server import KagedMCPServer
 from .runner import KagedRunner
@@ -53,6 +55,7 @@ class _KagedServer(ThreadingHTTPServer):
     ):
         self.runner = runner
         self.mcp = KagedMCPServer(runner)
+        self.ssh_grants = SshGrantStore(os.environ.get("KAGED_SSH_GRANTS_PATH") or None)
         self.api_token = api_token
         self.ufq_verifier = ufq_verifier
         super().__init__(addr, handler_cls)
@@ -192,9 +195,45 @@ class KagedHandler(BaseHTTPRequestHandler):
                 except (TypeError, ValueError):
                     raise KagedError("Field 'port' must be an integer", 400, "invalid_port", "Bad Request", retryable=False)
                 cfg = load_default_egress_config()
-                res = evaluate_egress(host, port, cfg, resolve_dns=bool(body.get("resolveDns", False)))
+                res = evaluate_egress_with_grants(
+                    host, port, cfg, self.server.ssh_grants,
+                    resolve_dns=bool(body.get("resolveDns", False)),
+                )
                 self._send(200, res)
                 return
+            if path == "/v1/egress/ssh-grants":
+                self._check_auth()
+                cfg = load_default_egress_config()
+                if method == "GET":
+                    self._send(200, {"ok": True, "grants": self.server.ssh_grants.list(cfg)})
+                    return
+                if method == "POST":
+                    body = self._read_json()
+                    raw_ttl = body.get("ttlSec")
+                    ttl_sec = None if raw_ttl in (None, "", 0, "0") else int(raw_ttl)
+                    res = self.server.ssh_grants.upsert(
+                        str(body.get("host") or ""),
+                        body.get("port"),
+                        ttl_sec=ttl_sec,
+                        source=str(body.get("source") or "manual"),
+                        ref_id=body.get("refId") or None,
+                        label=body.get("label") or None,
+                        cfg=cfg,
+                        check_dns=bool(body.get("checkDns", True)),
+                    )
+                    self._send(200 if res.get("ok") else int(res.get("status") or 400), res)
+                    return
+                if method == "DELETE":
+                    body = self._read_json()
+                    res = self.server.ssh_grants.remove(
+                        key=body.get("key") or None,
+                        host=body.get("host") or None,
+                        port=int(body["port"]) if body.get("port") else None,
+                        ref_id=body.get("refId") or None,
+                        cfg=cfg,
+                    )
+                    self._send(200 if res.get("ok") else int(res.get("status") or 400), res)
+                    return
             raise KagedError("Not found", 404, "not_found", "Not Found", retryable=False)
         except KagedError as exc:
             extra = {"WWW-Authenticate": 'Bearer realm="kaged"'} if exc.status == 401 else None
@@ -208,6 +247,9 @@ class KagedHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         self._dispatch("POST")
+
+    def do_DELETE(self) -> None:
+        self._dispatch("DELETE")
 
 
 def create_server(runner: KagedRunner, host: str = "127.0.0.1", port: int = 8792, **kwargs: Any) -> _KagedServer:
