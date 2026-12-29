@@ -18,7 +18,7 @@ from kaged.ssh_grants import (
 class TestSshGrants(unittest.TestCase):
     def test_hard_unbypassable_blocks(self) -> None:
         blocked = [
-            ("192.168.45.190", 22),
+            ("192.168.100.190", 22),
             ("10.0.0.1", 22),
             ("172.16.0.5", 22),
             ("127.0.0.1", 22),
@@ -28,7 +28,7 @@ class TestSshGrants(unittest.TestCase):
             ("::1", 22),
             ("fc00::1", 22),
             ("fe80::1", 22),
-            ("::ffff:192.168.45.1", 22),
+            ("::ffff:192.168.100.1", 22),
             ("localhost", 22),
             ("runa-hub", 3001),
             ("sysruna-ereon", 8085),

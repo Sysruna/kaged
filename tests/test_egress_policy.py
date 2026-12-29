@@ -10,7 +10,7 @@ class TestKagedEgressPolicy(unittest.TestCase):
         self.cfg = EgressConfig(
             allowed_ports={80, 443},
             allow_hosts=["api.open-meteo.com", "*.wikipedia.org"],
-            allow_ssh_hosts={"nas.example.net:11022", "127.0.0.1:22", "192.168.45.150:11022"},
+            allow_ssh_hosts={"nas.example.net:11022", "127.0.0.1:22", "192.168.100.150:11022"},
         )
 
     def test_allowlist_and_wildcard(self):
@@ -28,7 +28,7 @@ class TestKagedEgressPolicy(unittest.TestCase):
     def test_ssh_allowlist_and_hard_forbidden_loopback(self):
         self.assertTrue(evaluate_egress("nas.example.net", 11022, self.cfg)["allow"])
         self.assertFalse(evaluate_egress("nas.example.net", 22, self.cfg)["allow"])
-        self.assertTrue(evaluate_egress("192.168.45.150", 11022, self.cfg)["allow"])
+        self.assertTrue(evaluate_egress("192.168.100.150", 11022, self.cfg)["allow"])
         self.assertEqual(evaluate_egress("127.0.0.1", 22, self.cfg)["reason"], "hard_forbidden_ip")
 
     def test_blocked_ip_ranges(self):
