@@ -1,5 +1,7 @@
 # Security Policy — `kaged`
 
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/Sysruna/kaged/badge)](https://securityscorecards.dev/viewer/?uri=github.com/Sysruna/kaged)
+
 Open a **private security advisory** on GitHub. Do not disclose vulnerabilities in public issues.
 
 - Always runs commands with `shell=False` and fail-closed `argv` validation.

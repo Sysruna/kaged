@@ -1,0 +1,19 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "com.sysruna/kaged",
+  "title": "Sysruna kaged",
+  "description": "Minimal fail-closed isolated command and code execution runner with argv guards, gVisor profile...",
+  "version": "0.2.2",
+  "websiteUrl": "https://www.sysruna.com/oss/kaged",
+  "repository": {
+    "url": "https://github.com/Sysruna/kaged",
+    "source": "github",
+    "id": "1505381452"
+  },
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "http://127.0.0.1:8792/mcp"
+    }
+  ]
+}
